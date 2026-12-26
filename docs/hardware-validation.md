@@ -178,13 +178,19 @@ Measured on CH1 using `measure` (1 MHz sample rate, 10 ms window).
 | sine | 999.5 | 0.7063 | 2.010 | 0.019 | 0.707 (1/√2) | PASS |
 | square | 1000.0 | 0.9997 | 2.041 | 0.019 | 1.000 | PASS |
 | triangle | 1001.1 | 0.5765 | 2.006 | 0.019 | 0.577 (1/√3) | PASS |
-| ramp-up | 1027.7 | 0.8267 | 2.017 | 0.517 | — | PASS ¹ |
-| ramp-down | 1027.5 | 0.8267 | 2.024 | 0.518 | — | PASS ¹ |
+| ramp-up ¹ | 1001–1423 ² | 0.576 | 2.008 | 0.025 | 0.577 (1/√3) | PASS |
+| ramp-down ¹ | 1001–1314 ² | 0.576 | 2.012 | 0.025 | 0.577 (1/√3) | PASS |
 
-¹ Ramp waveforms show ~2.8% frequency error due to the zero-crossing algorithm's
-sensitivity to asymmetric waveforms. The non-zero DC offset (~0.5 V) is expected
-because ramp signals are not symmetric about zero. Vpp values confirm correct
-amplitude output.
+¹ Re-measured on 2026-12-26 with another Analog Discovery 3 (Adept 2.30.1 /
+WaveForms 3.25.1), three readings per value. The original run recorded 0.827 V RMS
+and a ~0.5 V DC offset as a pass, but those values were a bug: `generate_waveform`
+left the symmetry at the SDK's 50 % default, so both ramps were flat at their high
+level for half of each period. The tool now defaults to 100 % for `ramp-up` and 0 %
+for `ramp-down`, which gives a true sawtooth.
+
+² The output is 1 kHz: direct scope captures of `ramp-up` show drops exactly 1 ms
+apart. `measure` reads too high because it counts every zero crossing, and noise on
+the slow ramp adds extra ones. Do not rely on its frequency reading for ramps.
 
 ### analog_capture
 
