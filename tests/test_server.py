@@ -977,8 +977,57 @@ class TestGenerateWaveform:
             )
 
         ch_mock.setup.assert_called_once_with(
-            "triangle", frequency=5000.0, amplitude=2.0, offset=0.5, start=True
+            "triangle", frequency=5000.0, amplitude=2.0, offset=0.5, symmetry=50.0, start=True
         )
+
+    @pytest.mark.parametrize("action", ["pulse", "start"])
+    @pytest.mark.parametrize(
+        ("waveform", "expected"),
+        [
+            ("ramp-up", 100.0),
+            ("ramp-down", 0.0),
+            ("sine", 50.0),
+            ("square", 50.0),
+            ("triangle", 50.0),
+            ("dc", 50.0),
+            ("noise", 50.0),
+        ],
+    )
+    def test_default_symmetry(self, waveform: str, expected: float, action: str) -> None:
+        """Ramps default to a true sawtooth (up 100 %, down 0 %), everything else to 50 %."""
+        manager_mock, _, ch_mock = self._make_mocks()
+
+        with patch("dwf_mcp_server.tools.analog.get_manager", return_value=manager_mock):
+            result = generate_waveform(waveform=waveform, action=action)
+
+        assert "error" not in result
+        assert result["symmetry"] == expected
+        assert ch_mock.setup.call_args.kwargs["symmetry"] == expected
+
+    @pytest.mark.parametrize(
+        ("waveform", "symmetry"),
+        [("ramp-up", 50.0), ("square", 25.0), ("square", 0), ("sine", 100)],
+    )
+    def test_explicit_symmetry(self, waveform: str, symmetry: float) -> None:
+        """An explicit symmetry, including 0, overrides the waveform default."""
+        manager_mock, _, ch_mock = self._make_mocks()
+
+        with patch("dwf_mcp_server.tools.analog.get_manager", return_value=manager_mock):
+            result = generate_waveform(waveform=waveform, symmetry=symmetry)
+
+        assert result["symmetry"] == symmetry
+        assert ch_mock.setup.call_args.kwargs["symmetry"] == symmetry
+
+    @pytest.mark.parametrize("symmetry", [-0.1, 100.1, float("nan")])
+    def test_invalid_symmetry_returns_error(self, symmetry: float) -> None:
+        """Out-of-range symmetry is rejected before the output is configured."""
+        manager_mock, _, ch_mock = self._make_mocks()
+
+        with patch("dwf_mcp_server.tools.analog.get_manager", return_value=manager_mock):
+            result = generate_waveform(symmetry=symmetry)
+
+        assert "symmetry must be between 0 and 100" in result["error"]
+        ch_mock.setup.assert_not_called()
 
     def test_channel_indexing(self) -> None:
         """Channel 2 maps to 0-based index 1."""
@@ -1427,7 +1476,7 @@ class TestGenerateWaveformLifecycle:
         assert result["status"] == "running"
         assert result["frequency"] == 2000.0
         ch_mock.setup.assert_called_once_with(
-            "sine", frequency=2000.0, amplitude=1.5, offset=0.0, start=True
+            "sine", frequency=2000.0, amplitude=1.5, offset=0.0, symmetry=50.0, start=True
         )
         ch_mock.reset.assert_not_called()
 

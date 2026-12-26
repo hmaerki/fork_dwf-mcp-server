@@ -28,6 +28,28 @@ _active_scope_sample_rate: dict[int, float] = {}
 _active_scope_voltage_range: dict[int, float] = {}
 
 
+# The SDK applies symmetry to ramps as well: ramp-up rises for `symmetry` percent of the
+# period and then holds its high level, ramp-down holds the high level for `symmetry`
+# percent and then falls. At the SDK's 50 % default both are flat for half the period, so
+# a true sawtooth needs opposite extremes (verified on an Analog Discovery 3).
+_RAMP_SYMMETRY = {"ramp-up": 100.0, "ramp-down": 0.0}
+_DEFAULT_SYMMETRY = 50.0
+
+
+def _resolve_symmetry(waveform: str, symmetry: float | None) -> float:
+    """Return the symmetry in percent, falling back to the waveform's default.
+
+    Always resolves to an explicit value so a ramp's setting does not linger on the
+    channel and distort the next waveform of a persistent session.
+    """
+    if symmetry is None:
+        return _RAMP_SYMMETRY.get(waveform, _DEFAULT_SYMMETRY)
+    if not 0 <= symmetry <= 100:
+        msg = f"symmetry must be between 0 and 100, got {symmetry}"
+        raise ValueError(msg)
+    return symmetry
+
+
 def _validate_analog_channel(channel: int) -> None:
     """Reject channel values outside 1..2 before subtracting to a 0-based index.
 
@@ -199,6 +221,7 @@ def generate_waveform(
     duration: float = 0.0,
     action: Literal["pulse", "start", "stop"] = "pulse",
     device_index: int = 0,
+    symmetry: float | None = None,
 ) -> dict:
     """Generate an analog waveform using the built-in function generator (AWG).
 
@@ -229,6 +252,11 @@ def generate_waveform(
             Only used by action="pulse".
         action: Output lifecycle action (default: "pulse").
         device_index: Device index (default: 0, the first device).
+        symmetry: Waveform symmetry in percent, 0-100. Sets the duty cycle of a
+            square wave and the rising fraction of a triangle. ramp-up rises for
+            this fraction of the period, then holds high; ramp-down holds high for
+            this fraction, then falls. Defaults to a true sawtooth for ramps
+            (100 for ramp-up, 0 for ramp-down) and to 50 for all others.
     """
     try:
         device = get_manager().acquire(device_index)
@@ -252,12 +280,14 @@ def generate_waveform(
 
         ch_num = channel if channel is not None else 1
         _validate_analog_channel(ch_num)
+        effective_symmetry = _resolve_symmetry(waveform, symmetry)
         ch = device.analog_output[ch_num - 1]
         ch.setup(
             waveform,
             frequency=frequency,
             amplitude=amplitude,
             offset=offset,
+            symmetry=effective_symmetry,
             start=True,
         )
 
@@ -271,6 +301,7 @@ def generate_waveform(
                 "frequency": frequency,
                 "amplitude": amplitude,
                 "offset": offset,
+                "symmetry": effective_symmetry,
             }
 
         # action == "pulse"
@@ -284,6 +315,7 @@ def generate_waveform(
             "frequency": frequency,
             "amplitude": amplitude,
             "offset": offset,
+            "symmetry": effective_symmetry,
             "duration": duration if duration > 0 else "continuous",
         }
     except Exception as exc:  # noqa: BLE001
